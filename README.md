@@ -25,7 +25,7 @@ Hide Seen and the other extras from earlier versions come back in the next versi
 ## Install with Feather
 
 1. Get your own copy of **Messenger 589.0.0** as a decrypted IPA. Messenger X is made for this exact version.
-2. Download **MessengerX-2.0.2.zip** from [Releases](https://github.com/Father-Web3/messenger-x/releases/latest) and unzip it.
+2. Download **MessengerX-2.0.2.zip** from [Releases](https://github.com/Father-Web3/messenger-x/releases/latest) or [fatherlab.dev](https://fatherlab.dev/downloads/MessengerX-2.0.2.zip) and unzip it.
 3. In **Feather**, import the IPA, add **MessengerX.dylib** as a tweak, then sign and install.
 4. Open Messenger and **press and hold the Menu tab** at the bottom right to open Messenger X settings.
 
