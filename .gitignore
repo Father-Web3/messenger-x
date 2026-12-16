@@ -1,0 +1,11 @@
+# Build output
+.theos/
+packages/
+__pycache__/
+*.dylib
+*.deb
+
+# Apps and local build configs stay on your own computer
+*.ipa
+/*.json
+.DS_Store

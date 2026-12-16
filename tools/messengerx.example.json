@@ -1,0 +1,24 @@
+{
+  "base": "Messenger-589.0.0-decrypted.ipa",
+  "output": "Messenger-X-v589.0.0-2.0.2.ipa",
+  "app": "Messenger.app",
+  "display_name": "Messenger X",
+  "libraries": [
+    {
+      "file": "messengerx/.theos/obj/MessengerX.dylib",
+      "into": "Frameworks/MessengerX.dylib",
+      "binary": "Messenger",
+      "load": "@rpath/MessengerX.dylib"
+    },
+    {
+      "file": "messengerx-notify/.theos/obj/MessengerXNotify.dylib",
+      "into": "PlugIns/MessengerNotificationServiceExtension.appex/MessengerXNotify.dylib",
+      "binary": "PlugIns/MessengerNotificationServiceExtension.appex/MessengerNotificationServiceExtension",
+      "load": "@executable_path/MessengerXNotify.dylib"
+    }
+  ],
+  "info": {
+    "UIFileSharingEnabled": true,
+    "LSSupportsOpeningDocumentsInPlace": true
+  }
+}
