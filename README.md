@@ -67,6 +67,10 @@ command each to your IPA and copies every other file byte for byte.
 - **Calls:** Messenger is kept awake while a call rings.
 - **Diagnostics:** the report contains no message text, names or links. A copy is kept in the Files app (On My iPhone > Messenger X) when the app has file sharing on.
 
+## Contact
+
+Questions, bug reports or ideas: [owner@fatherlab.dev](mailto:owner@fatherlab.dev). You can also open an [issue](https://github.com/Father-Web3/messenger-x/issues).
+
 ## License
 
 Copyright (C) 2026 Father Lab. Messenger X is free software under the

@@ -26,3 +26,7 @@ don't use them for your own versions, so nobody mistakes your version for this o
 Messenger is a trademark of Meta Platforms, Inc. Messenger X is an independent project by Father Lab. It isn't affiliated with, endorsed by
 or sponsored by the owner of the app it changes. This repository contains no code, files or
 artwork from that app: you bring your own copy of the app.
+
+## Contact
+
+For questions about the license, the Father Lab name or the icons, write to [owner@fatherlab.dev](mailto:owner@fatherlab.dev).
