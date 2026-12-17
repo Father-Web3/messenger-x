@@ -69,7 +69,7 @@ command each to your IPA and copies every other file byte for byte.
 
 ## Contact
 
-Questions, bug reports or ideas: [owner@fatherlab.dev](mailto:owner@fatherlab.dev). You can also open an [issue](https://github.com/Father-Web3/messenger-x/issues).
+Questions, bug reports or ideas: [owner@fatherlab.dev](mailto:owner@fatherlab.dev). You can also open an [issue](https://github.com/Father-Web3/messenger-x/issues), or join the [Telegram channel](https://t.me/+4e7oSEicu_xmYTdi) for updates and to get in touch.
 
 ## License
 
