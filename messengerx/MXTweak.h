@@ -3,7 +3,7 @@
 #pragma once
 #import <Foundation/Foundation.h>
 
-#define MXVersion @"2.0.2"
+#define MXVersion @"2.0.3"
 
 // Switches (shared with the notification extension).
 #define MXSettingFixNotifications @"fixNotifications"

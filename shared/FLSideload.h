@@ -14,6 +14,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// Installs the keychain and app-group fixes. Call once, as early as possible.
 void FLSideloadStart(void);
 
+/// YES when running inside an app extension (.appex), NO in the app itself.
+BOOL FLInAppExtension(void);
+
 /// A folder shared by the app and its extensions (inside an app group), or nil when the
 /// certificate gives the app no app group at all.
 NSURL *_Nullable FLSharedDirectory(void);

@@ -173,6 +173,10 @@ static void MXAddRequest(UNUserNotificationCenter *self, SEL _cmd, UNNotificatio
 __attribute__((constructor)) static void MXNotifyStart(void) {
     @autoreleasepool {
         FLLogSetName(@"notify");
+        if (!FLInAppExtension()) {
+            FLLog(@"notification helper was loaded into the app; it only works in the notification extension, so it stays off");
+            return;
+        }
         FLSideloadStart();
         FLHookMethod(@"FBNotificationService", @selector(didReceiveNotificationRequest:withContentHandler:),
                      (IMP)MXDidReceive, &MXOrigDidReceive);

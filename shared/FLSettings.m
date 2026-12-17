@@ -75,6 +75,8 @@ typedef NS_ENUM(NSInteger, FLRowKind) { FLRowKindSwitch, FLRowKindInfo, FLRowKin
 @property (nonatomic) BOOL fallback;
 @property (nonatomic, copy) NSString *(^value)(void);
 @property (nonatomic, copy) void (^action)(UIViewController *, UIView *);
+@property (nonatomic, copy) NSString *symbol;      // SF Symbol shown before the title
+@property (nonatomic, strong) UIColor *symbolColor;
 @end
 
 @implementation FLSettingsRow
@@ -119,6 +121,24 @@ typedef NS_ENUM(NSInteger, FLRowKind) { FLRowKindSwitch, FLRowKindInfo, FLRowKin
 @end
 
 #pragma mark - Screen
+
+#pragma mark - Support
+
+static NSString *const FLDonatePage = @"https://fatherlab.dev/donate";
+
+FLSettingsSection *FLSupportSection(NSString *appName) {
+    FLSettingsRow *donate = [FLSettingsRow actionRow:@"Support Father Lab" action:^(UIViewController *controller, UIView *sourceView) {
+        NSURL *url = [NSURL URLWithString:FLDonatePage];
+        if (!url) return;
+        FLLog(@"opening the donate page");
+        [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
+    }];
+    donate.symbol = @"heart.fill";
+    donate.symbolColor = UIColor.systemPinkColor;
+    NSString *footer = [NSString stringWithFormat:@"%@ is free and stays free. Donations are optional, help keep it updated "
+                                                  @"and don't unlock anything.", appName];
+    return [FLSettingsSection sectionWithTitle:@"Support" footer:footer rows:@[ donate ]];
+}
 
 @interface FLSettingsViewController ()
 @property (nonatomic, copy) NSArray<FLSettingsSection *> *sections;
@@ -194,6 +214,10 @@ typedef NS_ENUM(NSInteger, FLRowKind) { FLRowKindSwitch, FLRowKindInfo, FLRowKin
             break;
         case FLRowKindAction:
             cell.textLabel.textColor = self.view.tintColor;
+            if (row.symbol) {
+                cell.imageView.image = [UIImage systemImageNamed:row.symbol];
+                cell.imageView.tintColor = row.symbolColor ?: self.view.tintColor;
+            }
             break;
     }
     return cell;
@@ -256,52 +280,68 @@ static void FLOpenSettings(UIViewController *(^make)(void), UIWindow *from) {
 #pragma mark - Holding the Menu tab
 
 // The app's bottom tab bar, if the touch is on it: a UITabBar, Messenger's MDSModernTabBar or
-// Facebook's FBTabBar. It has to sit at the bottom of the window and span most of its width.
-static UIView *FLBottomTabBar(UIView *hit, UIWindow *window) {
-    for (UIView *view = hit; view && view != window; view = view.superview) {
+// one of Facebook's (FBTabBar, FBFloatingTabBar, FBNativeTabBar). It has to sit near the bottom of
+// the window and span a good part of its width. Starts at `view` and walks up.
+static UIView *FLBottomTabBar(UIView *view, UIWindow *window) {
+    for (; view && view != window; view = view.superview) {
         if (![view isKindOfClass:UITabBar.class] && ![NSStringFromClass(view.class) hasSuffix:@"TabBar"]) continue;
         CGRect frame = [view convertRect:view.bounds toView:window];
-        if (CGRectGetMaxY(frame) < CGRectGetHeight(window.bounds) - 200 || CGRectGetWidth(frame) < CGRectGetWidth(window.bounds) * 0.6) {
-            return nil;
+        if (CGRectGetMaxY(frame) < CGRectGetHeight(window.bounds) - 200 || CGRectGetWidth(frame) < CGRectGetWidth(window.bounds) * 0.4) {
+            continue;
         }
         return view;
     }
     return nil;
 }
 
+// Breadth-first through the bar's subviews: the outermost views `match` accepts.
+static NSArray<UIView *> *FLFindViews(UIView *bar, BOOL (^match)(UIView *view)) {
+    NSMutableArray<UIView *> *found = [NSMutableArray array];
+    NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithArray:bar.subviews];
+    NSUInteger visited = 0;
+    while (queue.count && visited < 400) {
+        UIView *view = queue.firstObject;
+        [queue removeObjectAtIndex:0];
+        visited++;
+        if (match(view)) {
+            [found addObject:view];
+        } else {
+            [queue addObjectsFromArray:view.subviews];
+        }
+    }
+    return found;
+}
+
 // The view of each tab in the bar.
 static NSArray<UIView *> *FLTabViews(UIView *bar) {
-    NSMutableArray<UIView *> *views = [NSMutableArray array];
     SEL items = @selector(items);
     SEL viewForItem = NSSelectorFromString(@"viewForItem:");      // Messenger's MDSModernTabBar
-    SEL itemForView = NSSelectorFromString(@"_itemForItemView:"); // Facebook's FBTabBar
-    if ([bar respondsToSelector:items] && [bar respondsToSelector:viewForItem]) {
+    SEL viewOfItem = NSSelectorFromString(@"viewOfTabBarItem:");  // Facebook's FBFloatingTabBar and FBNativeTabBar
+    SEL itemForView = NSSelectorFromString(@"_itemForItemView:"); // Facebook's older FBTabBar
+    SEL itemView = [bar respondsToSelector:viewForItem] ? viewForItem : [bar respondsToSelector:viewOfItem] ? viewOfItem : NULL;
+    if (itemView && [bar respondsToSelector:items]) {
+        NSMutableArray<UIView *> *views = [NSMutableArray array];
         id list = ((id (*)(id, SEL))objc_msgSend)(bar, items);
         if ([list isKindOfClass:NSArray.class]) {
             for (id item in list) {
-                id view = ((id (*)(id, SEL, id))objc_msgSend)(bar, viewForItem, item);
+                id view = ((id (*)(id, SEL, id))objc_msgSend)(bar, itemView, item);
                 if ([view isKindOfClass:UIView.class]) [views addObject:view];
             }
         }
-    } else if ([bar respondsToSelector:itemForView]) {
-        NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithArray:bar.subviews];
-        NSUInteger visited = 0;
-        while (queue.count && visited < 400) {
-            UIView *view = queue.firstObject;
-            [queue removeObjectAtIndex:0];
-            visited++;
-            if (((id (*)(id, SEL, id))objc_msgSend)(bar, itemForView, view)) {
-                [views addObject:view];
-            } else {
-                [queue addObjectsFromArray:view.subviews];
-            }
-        }
-    } else if ([bar isKindOfClass:UITabBar.class]) {
-        for (UIView *view in bar.subviews) {
-            if ([NSStringFromClass(view.class) containsString:@"TabBarButton"]) [views addObject:view];
-        }
+        if (views.count >= 2) return views;
     }
-    return views;
+    if ([bar respondsToSelector:itemForView]) {
+        NSArray<UIView *> *views = FLFindViews(bar, ^BOOL(UIView *view) {
+            return ((id (*)(id, SEL, id))objc_msgSend)(bar, itemForView, view) != nil;
+        });
+        if (views.count >= 2) return views;
+    }
+    // Anything else, UIKit's own tab bar included: views that look like tab buttons.
+    return FLFindViews(bar, ^BOOL(UIView *view) {
+        NSString *name = NSStringFromClass(view.class);
+        return [name containsString:@"TabBarButton"] || [name containsString:@"TabButton"] ||
+               [name containsString:@"TabBarItemView"];
+    });
 }
 
 // The bar the touch is on, when the touch is on the bar's last tab (Menu). Nil otherwise.
@@ -309,26 +349,54 @@ static UIView *FLMenuTabBarForTouch(UIGestureRecognizer *gesture) {
     UIWindow *window = [gesture.view isKindOfClass:UIWindow.class] ? (UIWindow *)gesture.view : gesture.view.window;
     if (!window) return nil;
     CGPoint point = [gesture locationInView:window];
-    UIView *bar = FLBottomTabBar([window hitTest:point withEvent:nil], window);
-    if (!bar) return nil;
-    NSArray<UIView *> *tabs = FLTabViews(bar);
-    if (tabs.count < 2) return nil;
-    BOOL rightToLeft = [UIView userInterfaceLayoutDirectionForSemanticContentAttribute:bar.semanticContentAttribute] ==
-                       UIUserInterfaceLayoutDirectionRightToLeft;
-    UIView *last = nil;
-    CGFloat best = rightToLeft ? CGFLOAT_MAX : -CGFLOAT_MAX;
-    for (UIView *tab in tabs) {
-        if (tab.hidden || tab.alpha < 0.01 || !tab.window) continue;
-        CGRect frame = [tab convertRect:tab.bounds toView:window];
-        CGFloat edge = rightToLeft ? CGRectGetMinX(frame) : CGRectGetMaxX(frame);
-        if (rightToLeft ? edge < best : edge > best) {
-            best = edge;
-            last = tab;
+    for (UIView *bar = FLBottomTabBar([window hitTest:point withEvent:nil], window); bar; bar = FLBottomTabBar(bar.superview, window)) {
+        NSArray<UIView *> *tabs = FLTabViews(bar);
+        if (tabs.count < 2) continue;
+        BOOL rightToLeft = [UIView userInterfaceLayoutDirectionForSemanticContentAttribute:bar.semanticContentAttribute] ==
+                           UIUserInterfaceLayoutDirectionRightToLeft;
+        UIView *last = nil;
+        CGFloat best = rightToLeft ? CGFLOAT_MAX : -CGFLOAT_MAX;
+        for (UIView *tab in tabs) {
+            if (tab.hidden || tab.alpha < 0.01 || !tab.window) continue;
+            CGRect frame = [tab convertRect:tab.bounds toView:window];
+            CGFloat edge = rightToLeft ? CGRectGetMinX(frame) : CGRectGetMaxX(frame);
+            if (rightToLeft ? edge < best : edge > best) {
+                best = edge;
+                last = tab;
+            }
         }
+        if (!last) continue;
+        CGRect area = CGRectInset([last convertRect:last.bounds toView:window], -4, -10);
+        return CGRectContainsPoint(area, point) ? bar : nil;
     }
-    if (!last) return nil;
-    CGRect area = CGRectInset([last convertRect:last.bounds toView:window], -4, -10);
-    return CGRectContainsPoint(area, point) ? bar : nil;
+    return nil;
+}
+
+// For the diagnostics, when a hold near the bottom corner didn't count as the Menu tab: the class
+// names of the views under the finger, innermost first, and how many tabs each bar-like view had.
+// Class names only, never text. At most three times per launch.
+static void FLLogMissedMenuHold(UIGestureRecognizer *gesture) {
+    static NSUInteger logged;
+    UIWindow *window = [gesture.view isKindOfClass:UIWindow.class] ? (UIWindow *)gesture.view : gesture.view.window;
+    if (!window || logged >= 3) return;
+    CGPoint point = [gesture locationInView:window];
+    CGSize size = window.bounds.size;
+    BOOL corner = point.y > size.height - 150 && (point.x > size.width * 0.7 || point.x < size.width * 0.3);
+    if (!corner) return;
+    logged++;
+    NSMutableArray<NSString *> *chain = [NSMutableArray array];
+    UIView *view = [window hitTest:point withEvent:nil];
+    for (NSUInteger depth = 0; view && view != window && depth < 14; view = view.superview, depth++) {
+        NSString *name = NSStringFromClass(view.class);
+        if ([view isKindOfClass:UITabBar.class] || [name hasSuffix:@"TabBar"]) {
+            CGRect frame = [view convertRect:view.bounds toView:window];
+            name = [name stringByAppendingFormat:@" [%lu tabs, %.0fx%.0f at y %.0f]", (unsigned long)FLTabViews(view).count,
+                    frame.size.width, frame.size.height, frame.origin.y];
+        }
+        [chain addObject:name];
+    }
+    FLLog(@"settings: hold near the bottom corner wasn't on a Menu tab; under the finger: %@",
+          [chain componentsJoinedByString:@" < "]);
 }
 
 // Stops what the tab itself would do with the press (switching tabs, the account switcher):
@@ -381,7 +449,9 @@ static UIWindow *FLWindowOf(UIGestureRecognizer *gesture) {
     if (gSettingsWindow) return NO;
     if (gesture.numberOfTouches == 1 && [gesture isKindOfClass:UILongPressGestureRecognizer.class] &&
         ((UILongPressGestureRecognizer *)gesture).numberOfTouchesRequired == 1) {
-        return FLMenuTabBarForTouch(gesture) != nil;
+        if (FLMenuTabBarForTouch(gesture)) return YES;
+        FLLogMissedMenuHold(gesture);
+        return NO;
     }
     return YES;
 }

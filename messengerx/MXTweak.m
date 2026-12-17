@@ -91,6 +91,7 @@ static UIViewController *MXMakeSettings(void) {
                 FLLog(@"diagnostics cleared");
             }],
         ]],
+        FLSupportSection(@"Messenger X"),
     ];
     return [[FLSettingsViewController alloc] initWithTitle:@"Messenger X" sections:sections];
 }
@@ -98,6 +99,10 @@ static UIViewController *MXMakeSettings(void) {
 __attribute__((constructor)) static void MXStart(void) {
     @autoreleasepool {
         FLLogSetName(@"app");
+        if (FLInAppExtension()) {
+            FLLog(@"Messenger X was loaded into an app extension; it only runs in the app, so it stays off there");
+            return;
+        }
         FLSideloadStart();
         MXLinksStart();
         MXNotificationsStart();

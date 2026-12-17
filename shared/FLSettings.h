@@ -19,6 +19,10 @@ void FLSetSettingBool(NSString *key, BOOL value);
 + (instancetype)sectionWithTitle:(nullable NSString *)title footer:(nullable NSString *)footer rows:(NSArray<FLSettingsRow *> *)rows;
 @end
 
+/// The last section of every Father Lab settings screen: a "Support Father Lab" row that opens
+/// fatherlab.dev/donate in Safari, and a line saying `appName` is free.
+FLSettingsSection *FLSupportSection(NSString *appName);
+
 @interface FLSettingsViewController : UITableViewController
 - (instancetype)initWithTitle:(NSString *)title sections:(NSArray<FLSettingsSection *> *)sections;
 @end

@@ -422,6 +422,10 @@ NSURL *FLSharedDirectory(void) {
 
 #pragma mark - Start
 
+BOOL FLInAppExtension(void) {
+    return [NSBundle.mainBundle.bundlePath.pathExtension isEqualToString:@"appex"];
+}
+
 void FLSideloadStart(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
