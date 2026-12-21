@@ -25,6 +25,9 @@
 static IMP MXOrigReportIncoming;
 static IMP MXOrigReportEnded;
 static IMP MXOrigSetDelegate;
+static IMP MXOrigRequestTransaction;
+static IMP MXOrigRequestActions;
+static IMP MXOrigRequestAction;
 
 static NSMutableDictionary<NSUUID *, NSNumber *> *gRinging;   // main queue: call -> background task
 static NSDate *gLastCallActivity;                              // main queue
@@ -33,6 +36,7 @@ static os_unfair_lock gLock = OS_UNFAIR_LOCK_INIT;
 static NSMutableDictionary<NSUUID *, NSNumber *> *gReports;   // reports Messenger made per call
 static NSMutableSet<NSUUID *> *gShown;                         // calls iOS accepted and hasn't ended
 static NSMutableSet<NSUUID *> *gEndedByMessenger;
+static NSMutableSet<NSUUID *> *gEndRequested;                  // calls Messenger asked iOS to end
 static NSMutableDictionary<NSString *, NSValue *> *gDelegateOriginals;   // "Class selector" -> IMP
 static NSInteger gCallsSeen, gCallsRefused, gRepeats, gRepeatsSmoothed, gAnswers, gEnds;
 
@@ -180,10 +184,14 @@ static IMP MXDelegateOriginal(id object, SEL selector) {
     return found;
 }
 
-/// Logs whether Messenger finished what iOS asked, a few seconds later.
-static void MXCheckAction(CXAction *action, NSUUID *uuid, NSString *what, NSTimeInterval delay) {
+/// Logs it if Messenger still hasn't finished what iOS asked a few seconds later. Asks the
+/// provider for its unfinished actions (2.0.4 read the action's own "complete" flag, which stays
+/// NO even after Messenger finishes, so every call logged a false "still hasn't finished").
+static void MXCheckAction(CXProvider *provider, Class actionClass, NSUUID *uuid, NSString *what, NSTimeInterval delay) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        if (!action.complete) FLLog(@"calls: %@ Messenger still hasn't finished %@ after %.0f s", MXShortID(uuid), what, delay);
+        if ([provider pendingCallActionsOfClass:actionClass withCallUUID:uuid].count) {
+            FLLog(@"calls: %@ Messenger still hasn't finished %@ after %.0f s", MXShortID(uuid), what, delay);
+        }
     });
 }
 
@@ -194,7 +202,7 @@ static void MXDelegateAnswer(id self, SEL _cmd, CXProvider *provider, CXAnswerCa
     });
     MXNoteActivity();
     FLLog(@"calls: %@ iOS passed Answer to Messenger", MXShortID(uuid));
-    MXCheckAction(action, uuid, @"the Answer", 10);
+    MXCheckAction(provider, CXAnswerCallAction.class, uuid, @"the Answer", 5);
     IMP original = MXDelegateOriginal(self, _cmd);
     if (original) ((void (*)(id, SEL, id, id))original)(self, _cmd, provider, action);
 }
@@ -206,7 +214,7 @@ static void MXDelegateEnd(id self, SEL _cmd, CXProvider *provider, CXEndCallActi
     });
     MXNoteActivity();
     FLLog(@"calls: %@ iOS passed Decline/End to Messenger", MXShortID(uuid));
-    MXCheckAction(action, uuid, @"the Decline/End", 5);
+    MXCheckAction(provider, CXEndCallAction.class, uuid, @"the Decline/End", 4);
     IMP original = MXDelegateOriginal(self, _cmd);
     if (original) ((void (*)(id, SEL, id, id))original)(self, _cmd, provider, action);
 }
@@ -261,6 +269,81 @@ static void MXSetDelegate(CXProvider *self, SEL _cmd, id delegate, dispatch_queu
     ((void (*)(id, SEL, id, id))MXOrigSetDelegate)(self, _cmd, delegate, queue);
 }
 
+#pragma mark - What Messenger asks of iOS
+
+static NSString *MXActionName(CXAction *action) {
+    if ([action isKindOfClass:CXEndCallAction.class]) return @"End";
+    if ([action isKindOfClass:CXAnswerCallAction.class]) return @"Answer";
+    if ([action isKindOfClass:CXStartCallAction.class]) return @"Start";
+    if ([action isKindOfClass:CXSetHeldCallAction.class]) return @"Hold";
+    if ([action isKindOfClass:CXSetMutedCallAction.class]) return @"Mute";
+    return NSStringFromClass(action.class);
+}
+
+/// Called with Messenger's actions. Notes the calls Messenger itself ends.
+static NSString *MXDescribeRequest(NSArray<CXAction *> *actions) {
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    for (CXAction *action in actions) {
+        NSUUID *uuid = [action isKindOfClass:CXCallAction.class] ? ((CXCallAction *)action).callUUID : nil;
+        if (uuid && [action isKindOfClass:CXEndCallAction.class]) {
+            MXLocked(^{
+                [gEndRequested addObject:uuid];
+            });
+        }
+        [parts addObject:[NSString stringWithFormat:@"%@ %@", MXActionName(action), MXShortID(uuid)]];
+    }
+    return [parts componentsJoinedByString:@", "];
+}
+
+// The convenience requests may call requestTransaction: themselves; only the outermost one logs.
+static __thread int gRequestDepth;
+
+static void (^MXWrapRequest(NSString *what, void (^completion)(NSError *)))(NSError *) {
+    return ^(NSError *error) {
+        if (error) FLLog(@"calls: iOS refused Messenger's request (%@): %@ %ld", what, error.domain, (long)error.code);
+        if (completion) completion(error);
+    };
+}
+
+static void MXRequestTransaction(CXCallController *self, SEL _cmd, CXTransaction *transaction, void (^completion)(NSError *)) {
+    void (^done)(NSError *) = completion;
+    if (!gRequestDepth) {
+        NSString *what = MXDescribeRequest(transaction.actions);
+        MXNoteActivity();
+        FLLog(@"calls: Messenger asked iOS: %@", what);
+        done = MXWrapRequest(what, completion);
+    }
+    gRequestDepth++;
+    ((void (*)(id, SEL, id, id))MXOrigRequestTransaction)(self, _cmd, transaction, done);
+    gRequestDepth--;
+}
+
+static void MXRequestActions(CXCallController *self, SEL _cmd, NSArray<CXAction *> *actions, void (^completion)(NSError *)) {
+    void (^done)(NSError *) = completion;
+    if (!gRequestDepth) {
+        NSString *what = MXDescribeRequest(actions);
+        MXNoteActivity();
+        FLLog(@"calls: Messenger asked iOS: %@", what);
+        done = MXWrapRequest(what, completion);
+    }
+    gRequestDepth++;
+    ((void (*)(id, SEL, id, id))MXOrigRequestActions)(self, _cmd, actions, done);
+    gRequestDepth--;
+}
+
+static void MXRequestAction(CXCallController *self, SEL _cmd, CXAction *action, void (^completion)(NSError *)) {
+    void (^done)(NSError *) = completion;
+    if (!gRequestDepth && action) {
+        NSString *what = MXDescribeRequest(@[ action ]);
+        MXNoteActivity();
+        FLLog(@"calls: Messenger asked iOS: %@", what);
+        done = MXWrapRequest(what, completion);
+    }
+    gRequestDepth++;
+    ((void (*)(id, SEL, id, id))MXOrigRequestAction)(self, _cmd, action, done);
+    gRequestDepth--;
+}
+
 #pragma mark - What iOS shows
 
 @implementation MXCallWatcher
@@ -268,17 +351,18 @@ static void MXSetDelegate(CXProvider *self, SEL _cmd, id delegate, dispatch_queu
     NSUUID *uuid = call.UUID;
     gLastCallActivity = [NSDate date];
     if (call.hasEnded) {
-        __block BOOL byMessenger = NO, known = NO;
+        __block BOOL byMessenger = NO, asked = NO, known = NO;
         MXLocked(^{
             known = gReports[uuid] != nil;
             byMessenger = [gEndedByMessenger containsObject:uuid];
+            asked = [gEndRequested containsObject:uuid];
             [gShown removeObject:uuid];
         });
         if (byMessenger) {
             MXStopRinging(uuid, 3, @"ended");
         } else {
-            if (known) FLLog(@"calls: %@ ended on the phone", MXShortID(uuid));
-            MXStopRinging(uuid, 10, @"10 s after it ended on the phone");
+            if (known) FLLog(@"calls: %@ ended %@", MXShortID(uuid), asked ? @"(Messenger asked iOS to end it)" : @"on the phone");
+            MXStopRinging(uuid, 10, @"10 s after it ended");
         }
     } else if (call.hasConnected) {
         __block BOOL known = NO;
@@ -296,12 +380,19 @@ void MXCallsStart(void) {
     gReports = [NSMutableDictionary dictionary];
     gShown = [NSMutableSet set];
     gEndedByMessenger = [NSMutableSet set];
+    gEndRequested = [NSMutableSet set];
     gDelegateOriginals = [NSMutableDictionary dictionary];
     FLHookInstanceMethod(CXProvider.class, @selector(reportNewIncomingCallWithUUID:update:completion:),
                          (IMP)MXReportIncoming, &MXOrigReportIncoming);
     FLHookInstanceMethod(CXProvider.class, @selector(reportCallWithUUID:endedAtDate:reason:), (IMP)MXReportEnded,
                          &MXOrigReportEnded);
     FLHookInstanceMethod(CXProvider.class, @selector(setDelegate:queue:), (IMP)MXSetDelegate, &MXOrigSetDelegate);
+    FLHookInstanceMethod(CXCallController.class, @selector(requestTransaction:completion:), (IMP)MXRequestTransaction,
+                         &MXOrigRequestTransaction);
+    FLHookInstanceMethod(CXCallController.class, @selector(requestTransactionWithActions:completion:), (IMP)MXRequestActions,
+                         &MXOrigRequestActions);
+    FLHookInstanceMethod(CXCallController.class, @selector(requestTransactionWithAction:completion:), (IMP)MXRequestAction,
+                         &MXOrigRequestAction);
     dispatch_async(dispatch_get_main_queue(), ^{
         static MXCallWatcher *watcher;
         watcher = [MXCallWatcher new];

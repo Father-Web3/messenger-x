@@ -4,7 +4,7 @@
 #import <Foundation/Foundation.h>
 #import <UserNotifications/UserNotifications.h>
 
-#define MXVersion @"2.0.4"
+#define MXVersion @"2.0.5"
 
 // Switches (shared with the notification extension).
 #define MXSettingFixNotifications @"fixNotifications"
