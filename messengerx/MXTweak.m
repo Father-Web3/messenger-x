@@ -18,7 +18,7 @@ static NSString *MXDiagnostics(void) {
     [text appendFormat:@"Messenger X %@ diagnostics\nMessenger %@\n%@\nCreated %@\n", MXVersion, MXAppVersion(),
      FLDeviceDescription(), [formatter stringFromDate:[NSDate date]]];
     [text appendString:@"No message text, names or links are included.\n\n== Settings ==\n"];
-    for (NSString *key in @[ MXSettingFixNotifications, MXSettingOpenLinks, MXSettingKeepCallsAwake ]) {
+    for (NSString *key in @[ MXSettingFixNotifications, MXSettingOpenLinks, MXSettingKeepCallsAwake, MXSettingFixCallReports ]) {
         [text appendFormat:@"%@: %@\n", key, FLSettingBool(key, YES) ? @"on" : @"off"];
     }
     [text appendFormat:@"\n== Sideload fix (app) ==\n%@", FLSideloadReport()];
@@ -69,8 +69,11 @@ static UIViewController *MXMakeSettings(void) {
                                      footer:@"Reels, posts and videos you tap in a chat open in Facebook X."
                                        rows:@[ [FLSettingsRow switchRow:@"Open Facebook links in Facebook X" key:MXSettingOpenLinks fallback:YES] ]],
         [FLSettingsSection sectionWithTitle:@"Calls"
-                                     footer:@"Keeps Messenger awake while a call rings, so answering and hanging up reach iOS in time."
-                                       rows:@[ [FLSettingsRow switchRow:@"Keep Messenger awake while ringing" key:MXSettingKeepCallsAwake fallback:YES] ]],
+                                     footer:@"Keeps Messenger awake while a call rings, so answering and hanging up reach iOS in time.\n\nMessenger often tells iOS about the same call twice, and iOS refuses the second time because it's already showing the call. With the second switch on, Messenger hears that the call is showing, instead of treating it as refused."
+                                       rows:@[
+            [FLSettingsRow switchRow:@"Keep Messenger awake while ringing" key:MXSettingKeepCallsAwake fallback:YES],
+            [FLSettingsRow switchRow:@"Fix repeated call reports" key:MXSettingFixCallReports fallback:YES],
+        ]],
         [FLSettingsSection sectionWithTitle:@"Sideload fix"
                                      footer:@"Keeps you logged in and lets the notification extension read your messages after Feather re-signs Messenger."
                                        rows:@[

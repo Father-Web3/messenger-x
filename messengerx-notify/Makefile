@@ -5,7 +5,7 @@ ARCHS = arm64
 include $(THEOS)/makefiles/common.mk
 
 LIBRARY_NAME = MessengerXNotify
-MessengerXNotify_FILES = MXNotify.m \
+MessengerXNotify_FILES = MXNotify.m ../messengerx/MXOnScreen.m \
 	../shared/FLHook.m ../shared/FLLog.m ../shared/FLRebind.c ../shared/FLSideload.m ../shared/FLSettings.m
 MessengerXNotify_CFLAGS = -fobjc-arc -I../shared -Wall -Wextra -Wno-unused-parameter -Werror
 MessengerXNotify_FRAMEWORKS = Foundation UIKit Security UserNotifications

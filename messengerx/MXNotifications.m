@@ -20,8 +20,13 @@ static atomic_long gPlaceholdersCleared;
 
 static BOOL MXSameMessage(UNNotificationContent *a, UNNotificationContent *b) {
     if (!a.body.length || ![a.body isEqualToString:b.body]) return NO;
-    if (a.threadIdentifier.length && b.threadIdentifier.length) return [a.threadIdentifier isEqualToString:b.threadIdentifier];
-    return [a.title isEqualToString:b.title];
+    return MXSameChat(a, b);
+}
+
+/// Placeholders, Meta's backups and generic pushes aren't the message, so they never count as it.
+static BOOL MXIsMessageText(UNNotificationContent *content) {
+    NSDictionary *info = content.userInfo;
+    return !([info[MXQuietKey] boolValue] || [info[MXBackupKey] boolValue] || [info[MXGenericKey] boolValue]);
 }
 
 static void MXAddRequest(UNUserNotificationCenter *self, SEL _cmd, UNNotificationRequest *request,
@@ -34,10 +39,12 @@ static void MXAddRequest(UNUserNotificationCenter *self, SEL _cmd, UNNotificatio
         return;
     }
     [self getDeliveredNotificationsWithCompletionHandler:^(NSArray<UNNotification *> *delivered) {
-        NSDate *cutoff = [NSDate dateWithTimeIntervalSinceNow:-120];
+        // A short window: an older notification with the same text is more likely an earlier
+        // message ("OK", then "OK" again) than this one.
+        NSDate *cutoff = [NSDate dateWithTimeIntervalSinceNow:-45];
         for (UNNotification *note in delivered) {
             if ([note.date compare:cutoff] == NSOrderedAscending) continue;
-            if ([note.request.content.userInfo[MXQuietKey] boolValue]) continue;
+            if (!MXIsMessageText(note.request.content)) continue;
             if (MXSameMessage(note.request.content, content)) {
                 atomic_fetch_add(&gCopiesSkipped, 1);
                 FLLog(@"notifications: skipped the app's own copy of a message already on screen");
@@ -50,9 +57,18 @@ static void MXAddRequest(UNUserNotificationCenter *self, SEL _cmd, UNNotificatio
     }];
 }
 
-static void MXClearPlaceholders(NSString *when) {
+static void MXClearPlaceholders(NSString *when, BOOL logScreen) {
     UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
     [center getDeliveredNotificationsWithCompletionHandler:^(NSArray<UNNotification *> *delivered) {
+        if (logScreen) {
+            NSDate *recent = [NSDate dateWithTimeIntervalSinceNow:-120];
+            for (UNNotification *note in delivered) {
+                if ([note.date compare:recent] != NSOrderedAscending) {
+                    FLLog(@"notifications: %@, %@", when, MXOnScreenSummary(delivered));
+                    break;
+                }
+            }
+        }
         NSMutableArray<NSString *> *identifiers = [NSMutableArray array];
         for (UNNotification *note in delivered) {
             if ([note.request.content.userInfo[MXQuietKey] boolValue]) [identifiers addObject:note.request.identifier];
@@ -70,13 +86,13 @@ void MXNotificationsStart(void) {
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     [center addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
         atomic_store(&gAppActive, true);
-        MXClearPlaceholders(@"when Messenger opened");
+        MXClearPlaceholders(@"when Messenger opened", YES);
     }];
     [center addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
         atomic_store(&gAppActive, false);
     }];
     [center addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
-        MXClearPlaceholders(@"when Messenger went to the background");
+        MXClearPlaceholders(@"when Messenger went to the background", NO);
     }];
 }
 
